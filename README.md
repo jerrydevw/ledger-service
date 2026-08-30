@@ -411,31 +411,18 @@ verificada pelos testes automatizados. Detalhes em
 
 ## O que faria com mais tempo
 
-> Análise honesta de bordas e cenários adversos (com *quando* cada mitigação vale a pena) em
-> [`docs/limitations.md`](docs/limitations.md).
+**Bordas conhecidas, cenários adversos e resiliência sob carga** — cada um com *quando* a
+mitigação vale a pena — estão em [`docs/limitations.md`](docs/limitations.md) (timestamp não
+monotônico, sanidade do `balance.amount`, replay da DLT, lag no pico, WCU em no-op, breaker
+per-instância, backpressure na leitura, `updated_at`/tzdata, config drift, health de escrita).
 
-- **Currency ISO 4217 completa** — hoje `transaction.currency` e `account.balance.currency` só
-  passam pelo check sintático `^[A-Z]{3}$`; falta validar contra a lista oficial de códigos.
-  Não há cross-check `transaction.currency` × `account.balance.currency`: uma transação em moeda
-  diferente do saldo da conta é FX legítimo.
-- **Store de idempotência com TTL** (`transactionId` processados) para desempate fino em µs
-  idênticos e auditoria de replays.
-- **Resilience4j via Spring Boot starter** (`@CircuitBreaker`/`@Retry` declarativos) quando o
-  starter compatível com Boot 4 estiver disponível — hoje uso os módulos *core*.
+Além das mitigações acima, evoluções de produto/plataforma:
+
+- **`GET /owners/{ownerId}/balances`** paginado, usando o GSI `owner-index` já criado.
 - **Schema Registry + Avro/Protobuf** no tópico, com contrato versionado.
-- **Teste ponta a ponta de ingestão** (produz no Kafka → *polling* em `GET /balances/{id}`
-  até 200 → valida corpo), fechando o ciclo Kafka→DynamoDB→API num único IT.
-- **Testes de caos** (derrubar o DynamoDB no meio da ingestão e sob a carga do
-  `infra/loadtest/`), medindo recuperação, comportamento do circuit breaker e volume na DLT.
-- **CI para o harness de carga** (`infra/loadtest/`), hoje disparado manualmente.
-- **Replay controlado da DLT** — um endpoint/job de reprocessamento que, após a correção da
-  causa raiz, re-publica as mensagens de `...DLT` de volta no tópico principal (com limite de
-  taxa e corte por janela de tempo). Hoje o budget de retry transiente
-  (`max-retries: 8`, `max-interval-ms: 30000`) é um tradeoff deliberado — dimensionado para uma
-  indisponibilidade curta "passar batido" sem mandar tudo para a DLT; uma interrupção mais
-  longa ainda cai na DLT e depende desse replay.
-- **`owner-index`** exposto num endpoint paginado (`GET /owners/{ownerId}/balances`).
-- **Tracing distribuído** (OpenTelemetry) correlacionando consumo → gravação → leitura.
-- **Connection pool do SDK** e limite de in-flight explicitamente tunados por perfil de carga.
-- **Autoscaling / provisioned capacity** com alarmes de throttling; *write sharding* para
-  eventuais contas *hot* (sufixo de shard no `accountId` com *scatter-gather* na leitura).
+- **Tracing distribuído** (OpenTelemetry) correlacionando consumo → gravação → leitura, com
+  `traceId` propagado inclusive para os headers da DLT.
+- **Teste e2e de ingestão** (produz no Kafka → *polling* no `GET` até 200) e **CI para o
+  harness de carga** (`infra/loadtest/`), hoje disparado manualmente.
+- **Resilience4j via Spring Boot starter** (`@CircuitBreaker` declarativo) quando houver
+  versão compatível com Boot 4 — hoje uso os módulos *core*.
