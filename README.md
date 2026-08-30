@@ -46,7 +46,7 @@ Serviço de **consulta de saldo de contas** para um cenário de *core banking* d
 | Mensageria | Spring Kafka (broker: Redpanda) |
 | Persistência | Amazon DynamoDB — AWS SDK for Java v2 (client low-level) |
 | JSON | Jackson 3 (`tools.jackson`) |
-| Resiliência | Resilience4j (core: circuit breaker) + Spring Kafka error handling + retry do SDK AWS |
+| Resiliência | Resilience4j (circuit breaker + binder Micrometer) + Spring Kafka error handling + retry do SDK AWS |
 | Observabilidade | Spring Boot Actuator, Micrometer + Prometheus, logs estruturados ECS |
 | Testes | JUnit 5, Mockito, MockMvc, Konsist (teste de arquitetura), JaCoCo (gate ≥ 90%) |
 | Build / Runtime | Gradle 9.5 (Kotlin DSL) · Docker + Docker Compose |
@@ -77,7 +77,8 @@ src/main/kotlin/com/ledger/
     └── adapter/
         ├── config/          TimeConfig (Clock)
         ├── input/web/       BalanceController, RestExceptionHandler, dto/BalanceResponse
-        ├── input/kafka/     TransactionEventConsumer, TransactionEventMapper, TransactionsKafkaConfig
+        ├── input/kafka/     TransactionEventConsumer, TransactionEventMapper, TransactionsKafkaConfig,
+        │                    dto/TransactionEventMessage
         └── output/dynamodb/ DynamoDbConfig, DynamoDbAccountBalanceRepository / Provider,
                              AccountBalanceItem, DynamoDbHealthIndicator, DynamoDbResilienceConfig
 ```
@@ -197,7 +198,7 @@ watermark de ordenação.
 - **RN-ING-04 — status não é filtro.** `APPROVED`, `DECLINED` e `REJECTED` atualizam a foto do
   saldo e o `updated_at`, desde que o `timestamp` avance. O `status` é persistido como atributo.
 - **`timestamp` em microssegundos.** Convertido via `Instant.EPOCH.plus(µs, MICROS)`
-  (`EventTimestamp`) — tratar como millis cairia em 1970.
+  (`EventTimestamp`) — tratar como millis jogaria a data para um futuro absurdo (~ano 57000).
 
 Consumo: *container factory* dedicado (`transactionsKafkaListenerContainerFactory`),
 `ack-mode: RECORD` (offset commitado só após sucesso ou no-op idempotente), `max-poll-records`
@@ -300,7 +301,7 @@ Pré-requisito: **Docker** (com Compose). `make help` lista todos os alvos.
 
 ```bash
 make up                                    # app + DynamoDB + Redpanda + seeds (cria tabela AccountBalances + tópicos)
-#   o seed já insere ~4 contas de demonstração (infra/dynamodb/account-balances-seed.json)
+#   o seed já insere 4 contas de demonstração (infra/dynamodb/account-balances-seed.json)
 curl -s localhost:8080/balances/5b19c8b6-0cc4-4c72-a989-0c2ee15fa975 | jq
 # -> {"balance":{"amount":183.12,"currency":"BRL"}, "updated_at":"2025-07-04T12:02:44.589-03:00", ...}
 
