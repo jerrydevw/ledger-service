@@ -348,6 +348,9 @@ verificada pelos testes automatizados. Detalhes em
 
 ## O que faria com mais tempo
 
+> Análise honesta de bordas e cenários adversos (com *quando* cada mitigação vale a pena) em
+> [`docs/limitations.md`](docs/limitations.md).
+
 - **Currency ISO 4217 completa** — hoje `transaction.currency` e `account.balance.currency` só
   passam pelo check sintático `^[A-Z]{3}$`; falta validar contra a lista oficial de códigos.
   Não há cross-check `transaction.currency` × `account.balance.currency`: uma transação em moeda

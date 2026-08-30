@@ -41,3 +41,6 @@ out/
 
 ### load-test artefacts ###
 infra/loadtest/out/
+
+### análise local (não versionada) ###
+docs/limitations-deep-dive.md
