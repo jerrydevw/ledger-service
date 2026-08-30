@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-IMAGE := itau-hello-world
+IMAGE := ledger-service
 COMPOSE := docker compose
 HTTP_DIR := http
 COMPOSE_PROJECT := $(notdir $(CURDIR))
@@ -40,31 +40,31 @@ http: ## Call all .http files against the running app (no local deps, runs via D
 	docker run --rm \
 		--add-host=host.docker.internal:host-gateway \
 		-v "$(CURDIR)/$(HTTP_DIR)":/http -w /http \
-		node:20-alpine sh -c "npx --yes httpyac send hello.http --all -e docker"
+		node:20-alpine sh -c "npx --yes httpyac send balances.http --all -e docker"
 
 .PHONY: db-up
-db-up: ## Start DynamoDB Local + web console and (re)seed the GreetingMessages table
+db-up: ## Start DynamoDB Local + web console and (re)seed the AccountBalances table (+ demo rows)
 	$(COMPOSE) up dynamodb dynamodb-seed dynamodb-admin -d
 
 .PHONY: db-seed
-db-seed: ## Re-run the seed job (table creation is idempotent, items are overwritten)
+db-seed: ## Re-run the seed job (table creation is idempotent, demo items are overwritten)
 	$(COMPOSE) up dynamodb-seed
 
 .PHONY: db-scan
-db-scan: ## List greeting messages currently stored in DynamoDB
+db-scan: ## List the account balances currently stored in DynamoDB
 	$(COMPOSE) run --rm --entrypoint aws dynamodb-seed \
-		dynamodb scan --table-name GreetingMessages --endpoint-url http://dynamodb:8000 --region us-east-1
+		dynamodb scan --table-name AccountBalances --endpoint-url http://dynamodb:8000 --region us-east-1
 
 .PHONY: db-down
 db-down: ## Stop DynamoDB Local + web console
 	$(COMPOSE) stop dynamodb dynamodb-seed dynamodb-admin
 
 .PHONY: kafka-up
-kafka-up: ## Start Redpanda + Console and (re)seed the greeting-templates topic
+kafka-up: ## Start Redpanda + Console and (re)create the transactions topic (+ DLT)
 	$(COMPOSE) up redpanda redpanda-seed redpanda-console -d
 
 .PHONY: kafka-seed
-kafka-seed: ## Re-run the seed job (topic creation is idempotent, messages are re-published)
+kafka-seed: ## Re-run the topic seed job (idempotent)
 	$(COMPOSE) up redpanda-seed
 
 .PHONY: kafka-topic-create
@@ -76,15 +76,6 @@ kafka-topic-create: ## Create a Kafka topic on Redpanda (usage: make kafka-topic
 	$(COMPOSE) run --rm --entrypoint rpk redpanda-seed \
 		topic create $(NAME) --brokers redpanda:9092 --partitions $(PARTITIONS) --replicas 1
 
-.PHONY: kafka-produce-accounts-events
-kafka-produce-accounts-events: ## Produce random account-event JSON messages to a Kafka topic (usage: make kafka-produce-accounts-events TOPIC=my-topic [COUNT=100])
-	@if [ -z "$(TOPIC)" ]; then \
-		echo "TOPIC is required, e.g. make kafka-produce-accounts-events TOPIC=my-topic COUNT=50"; \
-		exit 1; \
-	fi
-	$(COMPOSE) run --rm --entrypoint /bin/bash redpanda-seed \
-		/redpanda-seed/produce-accounts-events.sh $(TOPIC) $(COUNT)
-
 .PHONY: kafka-produce-transactions-events
 kafka-produce-transactions-events: ## Produce random transaction+account event JSON messages to a Kafka topic (usage: make kafka-produce-transactions-events TOPIC=my-topic [COUNT=100])
 	@if [ -z "$(TOPIC)" ]; then \
@@ -93,6 +84,11 @@ kafka-produce-transactions-events: ## Produce random transaction+account event J
 	fi
 	$(COMPOSE) run --rm --entrypoint /bin/bash redpanda-seed \
 		/redpanda-seed/produce-transactions-events.sh $(TOPIC) $(COUNT)
+
+.PHONY: kafka-produce-sample
+kafka-produce-sample: ## Publish a deterministic sample set (canonical + duplicate + out-of-order) for one account
+	$(COMPOSE) run --rm --entrypoint /bin/bash redpanda-seed \
+		/redpanda-seed/produce-sample-transactions.sh transacoes-financeiras-processadas
 
 .PHONY: kafka-consume
 kafka-consume: ## Print all messages on a Kafka topic (usage: make kafka-consume TOPIC=my-topic)
@@ -111,6 +107,10 @@ kafka-down: ## Stop Redpanda + Console
 integration-test: db-up kafka-up ## Run all integration tests against live DynamoDB + Redpanda
 	$(COMPOSE) wait dynamodb-seed redpanda-seed
 	./gradlew integrationTest
+
+.PHONY: kafka-produce-load
+kafka-produce-load: ## Publish N shuffled out-of-order transaction events across M accounts (vars: M N)
+	./infra/loadtest/produce.sh
 
 .PHONY: clean-containers
 clean-containers: ## Remove every container for this project, running or stopped, including orphans

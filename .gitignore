@@ -38,3 +38,6 @@ out/
 
 ### Kotlin ###
 .kotlin
+
+### load-test artefacts ###
+infra/loadtest/out/
