@@ -1,4 +1,4 @@
-package br.com.itau.challenge
+package com.ledger
 
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.runApplication
