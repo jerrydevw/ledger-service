@@ -1,0 +1,64 @@
+{
+  "AccountBalances": [
+    {
+      "PutRequest": {
+        "Item": {
+          "accountId": { "S": "5b19c8b6-0cc4-4c72-a989-0c2ee15fa975" },
+          "ownerId": { "S": "315e3cfe-f4af-4cd2-b298-a449e614349a" },
+          "balanceAmount": { "S": "183.12" },
+          "balanceCurrency": { "S": "BRL" },
+          "accountStatus": { "S": "ENABLED" },
+          "lastTransactionId": { "S": "8e8ae808-b154-48b5-9f3e-553935cc4543" },
+          "lastTransactionTimestamp": { "N": "1751641364589998" },
+          "updatedAt": { "S": "2025-07-04T12:02:44.589-03:00" },
+          "ingestedAt": { "S": "2025-07-04T15:02:45.101101Z" }
+        }
+      }
+    },
+    {
+      "PutRequest": {
+        "Item": {
+          "accountId": { "S": "a1a1a1a1-1111-4111-8111-111111111111" },
+          "ownerId": { "S": "b2b2b2b2-2222-4222-8222-222222222222" },
+          "balanceAmount": { "S": "4200.00" },
+          "balanceCurrency": { "S": "BRL" },
+          "accountStatus": { "S": "ENABLED" },
+          "lastTransactionId": { "S": "c3c3c3c3-3333-4333-8333-333333333333" },
+          "lastTransactionTimestamp": { "N": "1752000000000000" },
+          "updatedAt": { "S": "2025-07-08T15:20:00.000-03:00" },
+          "ingestedAt": { "S": "2025-07-08T18:20:01.000000Z" }
+        }
+      }
+    },
+    {
+      "PutRequest": {
+        "Item": {
+          "accountId": { "S": "d4d4d4d4-4444-4444-8444-444444444444" },
+          "ownerId": { "S": "e5e5e5e5-5555-4555-8555-555555555555" },
+          "balanceAmount": { "S": "0.00" },
+          "balanceCurrency": { "S": "USD" },
+          "accountStatus": { "S": "DISABLED" },
+          "lastTransactionId": { "S": "f6f6f6f6-6666-4666-8666-666666666666" },
+          "lastTransactionTimestamp": { "N": "1752500000000000" },
+          "updatedAt": { "S": "2025-07-14T09:53:20.000-03:00" },
+          "ingestedAt": { "S": "2025-07-14T12:53:21.000000Z" }
+        }
+      }
+    },
+    {
+      "PutRequest": {
+        "Item": {
+          "accountId": { "S": "07070707-7777-4777-8777-777777777777" },
+          "ownerId": { "S": "08080808-8888-4888-8888-888888888888" },
+          "balanceAmount": { "S": "15999.90" },
+          "balanceCurrency": { "S": "EUR" },
+          "accountStatus": { "S": "ENABLED" },
+          "lastTransactionId": { "S": "09090909-9999-4999-8999-999999999999" },
+          "lastTransactionTimestamp": { "N": "1753000000000000" },
+          "updatedAt": { "S": "2025-07-20T03:46:40.000-03:00" },
+          "ingestedAt": { "S": "2025-07-20T06:46:41.000000Z" }
+        }
+      }
+    }
+  ]
+}

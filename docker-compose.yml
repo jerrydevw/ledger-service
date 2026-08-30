@@ -8,9 +8,14 @@ services:
     environment:
       DYNAMODB_ENDPOINT: http://dynamodb:8000
       DYNAMODB_REGION: us-east-1
-      GREETING_TABLE_NAME: GreetingMessages
       KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
-      GREETING_TEMPLATES_TOPIC: greeting-templates
+      ACCOUNT_BALANCES_TABLE: AccountBalances
+      TRANSACTIONS_TOPIC: transacoes-financeiras-processadas
+      TRANSACTIONS_DLT_TOPIC: transacoes-financeiras-processadas.DLT
+      TRANSACTIONS_CONSUMER_GROUP_ID: balance-transactions-consumer
+      KAFKA_LISTENER_CONCURRENCY: "3"
+      BALANCE_TIMESTAMP_ZONE: America/Sao_Paulo
+      LOG_FORMAT: ecs
     depends_on:
       - dynamodb
       - dynamodb-seed
@@ -19,8 +24,13 @@ services:
 
   dynamodb:
     image: amazon/dynamodb-local:3.3.0
-    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-inMemory"]
+    # Persist to a named volume so `docker compose stop/start` (and `pause/unpause`) keep
+    # the data - lets you simulate a DynamoDB outage without losing the tables. The volume
+    # is mounted at the image's own (dynamodblocal-owned) home, so no `user: root` is needed.
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "."]
     working_dir: /home/dynamodblocal
+    volumes:
+      - dynamodb-data:/home/dynamodblocal
     ports:
       - "8000:8000"
 
@@ -33,7 +43,7 @@ services:
       AWS_SECRET_ACCESS_KEY: local
       AWS_DEFAULT_REGION: us-east-1
       DYNAMODB_ENDPOINT_URL: http://dynamodb:8000
-      GREETING_TABLE_NAME: GreetingMessages
+      ACCOUNT_BALANCES_TABLE: AccountBalances
     volumes:
       - ./infra/dynamodb:/dynamodb-seed:ro
     entrypoint: ["/bin/bash", "/dynamodb-seed/seed.sh"]
@@ -74,7 +84,9 @@ services:
       - redpanda
     environment:
       REDPANDA_BROKERS: redpanda:9092
-      GREETING_TEMPLATES_TOPIC: greeting-templates
+      TRANSACTIONS_TOPIC: transacoes-financeiras-processadas
+      TRANSACTIONS_DLT_TOPIC: transacoes-financeiras-processadas.DLT
+      TRANSACTIONS_PARTITIONS: "3"
     volumes:
       - ./infra/redpanda:/redpanda-seed:ro
     entrypoint: ["/bin/bash", "-c", "/redpanda-seed/config.sh && /redpanda-seed/seed.sh"]
@@ -99,3 +111,6 @@ services:
             urls: ["http://redpanda:9644"]
     ports:
       - "8081:8080"
+
+volumes:
+  dynamodb-data:
