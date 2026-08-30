@@ -6,9 +6,9 @@ plugins {
 	jacoco
 }
 
-group = "br.com.itau"
+group = "com.ledger"
 version = "0.0.1-SNAPSHOT"
-description = "itau-code-challange-starter-kit"
+description = "ledger-service"
 
 java {
 	toolchain {
@@ -22,13 +22,20 @@ repositories {
 
 dependencies {
 	implementation(platform("software.amazon.awssdk:bom:2.46.7"))
+	implementation(platform("io.github.resilience4j:resilience4j-bom:2.3.0"))
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
+	implementation("org.springframework.boot:spring-boot-starter-actuator")
+	implementation("io.micrometer:micrometer-registry-prometheus")
 	implementation("org.jetbrains.kotlin:kotlin-reflect")
 	implementation("tools.jackson.module:jackson-module-kotlin")
 	implementation("software.amazon.awssdk:dynamodb")
 	implementation("org.springframework.boot:spring-boot-starter-kafka")
+	implementation("io.github.resilience4j:resilience4j-circuitbreaker")
+	implementation("io.github.resilience4j:resilience4j-micrometer")
+	implementation("io.github.resilience4j:resilience4j-kotlin")
 	testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
 	testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
+	testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")
 	testImplementation("com.lemonappdev:konsist:0.17.3")
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
@@ -39,8 +46,8 @@ kotlin {
 	}
 }
 
-// Integration tests require live infrastructure (e.g. `make db-up`) and are intentionally
-// kept out of `test`/`check` so the default build stays infra-free and gate-friendly.
+// Integration tests require live infrastructure (`make db-up` / `make kafka-up`) and are
+// intentionally kept out of `test`/`check` so the default build stays infra-free and gate-friendly.
 sourceSets {
 	create("integrationTest") {
 		kotlin.srcDir("src/integrationTest/kotlin")
@@ -53,20 +60,19 @@ sourceSets {
 configurations["integrationTestImplementation"].extendsFrom(configurations.testImplementation.get())
 configurations["integrationTestRuntimeOnly"].extendsFrom(configurations.testRuntimeOnly.get())
 
-val integrationTest =
-	tasks.register<Test>("integrationTest") {
-		description = "Runs integration tests against live infrastructure (start it first with `make db-up`)."
-		group = "verification"
-		testClassesDirs = sourceSets["integrationTest"].output.classesDirs
-		classpath = sourceSets["integrationTest"].runtimeClasspath
-		useJUnitPlatform()
-		shouldRunAfter(tasks.test)
+tasks.register<Test>("integrationTest") {
+	description = "Runs integration tests against live infrastructure (start it first with `make db-up`)."
+	group = "verification"
+	testClassesDirs = sourceSets["integrationTest"].output.classesDirs
+	classpath = sourceSets["integrationTest"].runtimeClasspath
+	useJUnitPlatform()
+	shouldRunAfter(tasks.test)
 
-		testLogging {
-			events("passed", "skipped", "failed")
-			exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT
-		}
+	testLogging {
+		events("passed", "skipped", "failed")
+		exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT
 	}
+}
 
 jacoco {
 	toolVersion = "0.8.12"
@@ -118,8 +124,9 @@ tasks.withType<Test> {
 val jacocoCoverageExclusions =
 	listOf(
 		// Framework bootstrap: `main` is never invoked by tests, only Spring's test context machinery.
-		"br/com/itau/challenge/ApplicationKt.class",
-		"br/com/itau/challenge/Application.class",
+		"com/ledger/ApplicationKt.class",
+		"com/ledger/Application.class",
+		"com/ledger/balance/adapter/input/kafka/dto/**",
 	)
 
 val coverageMinimum = 0.90
