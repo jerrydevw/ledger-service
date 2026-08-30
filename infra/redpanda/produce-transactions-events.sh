@@ -24,20 +24,27 @@ random_offset_us() {
 
 echo "Producing ${COUNT} transaction event(s) to topic '${TOPIC}' (brokers: ${BROKERS})..."
 
+ACCOUNT_POOL=()
+for _ in $(seq 1 "$(( COUNT < 10 ? COUNT : 10 ))"); do
+  ACCOUNT_POOL+=("$(cat /proc/sys/kernel/random/uuid)")
+done
+
 for ((i = 1; i <= COUNT; i++)); do
   tx_timestamp=$((NOW_US - $(random_offset_us "$WINDOW_10MIN_US")))
   account_created_at=$((NOW_US - $(random_offset_us "$WINDOW_10YEARS_US")))
+  account_id="${ACCOUNT_POOL[$((RANDOM % ${#ACCOUNT_POOL[@]}))]}"
 
-  printf '{"transaction": {"id": "%s", "type": "%s", "amount": %s, "currency": "BRL", "status": "%s", "timestamp": %s}, "account": {"id": "%s", "owner": "%s", "created_at": %s, "status": "ENABLED", "balance": {"amount": %s, "currency": "BRL"}}}\n' \
+  printf '%s\t{"transaction": {"id": "%s", "type": "%s", "amount": %s, "currency": "BRL", "status": "%s", "timestamp": %s}, "account": {"id": "%s", "owner": "%s", "created_at": %s, "status": "ENABLED", "balance": {"amount": %s, "currency": "BRL"}}}\n' \
+    "$account_id" \
     "$(cat /proc/sys/kernel/random/uuid)" \
     "$(random_choice CREDIT DEBIT)" \
     "$(random_amount 0.01 10000)" \
     "$(random_choice APPROVED DECLINED)" \
     "$tx_timestamp" \
-    "$(cat /proc/sys/kernel/random/uuid)" \
+    "$account_id" \
     "$(cat /proc/sys/kernel/random/uuid)" \
     "$account_created_at" \
     "$(random_amount 0.00 20000)"
-done | rpk topic produce "${TOPIC}" --brokers "${BROKERS}" -f '%v\n'
+done | rpk topic produce "${TOPIC}" --brokers "${BROKERS}" -f '%k\t%v\n'
 
-echo "Done. Published ${COUNT} event(s) to '${TOPIC}'."
+echo "Done. Published ${COUNT} event(s) to '${TOPIC}' (keyed by account.id)."
