@@ -30,6 +30,7 @@ Serviço de **consulta de saldo de contas** para um cenário de *core banking* d
 - [Resiliência](#resiliência)
 - [Observabilidade e production readiness](#observabilidade-e-production-readiness)
 - [Como rodar](#como-rodar)
+- [Configuração](#configuração)
 - [Testes](#testes)
 - [Decisões de Arquitetura (ADRs)](#decisões-de-arquitetura-adrs)
 - [O que faria com mais tempo](#o-que-faria-com-mais-tempo)
@@ -95,6 +96,12 @@ flowchart LR
     RUC -->|GetItem PK| DB
 ```
 
+**Por onde começar no código:** o fluxo de ingestão entra em
+`adapter/input/kafka/TransactionEventConsumer.consume()`; o de leitura em
+`adapter/input/web/BalanceController.balance()`. A regra de negócio (last-write-wins) está em
+`application/UpdateBalanceFromTransactionService` + a `ConditionExpression` de
+`adapter/output/dynamodb/DynamoDbAccountBalanceRepository`.
+
 ## Contrato da API
 
 ### `GET /balances/{accountId}`
@@ -113,9 +120,9 @@ flowchart LR
 }
 ```
 
-- `updated_at` — ISO-8601 com offset e **sempre 3 casas de milissegundo** (`yyyy-MM-dd'T'HH:mm:ss.SSSXXX`),
-  **derivado de `transaction.timestamp`** (tempo do evento que produziu o saldo), renderizado em
-  `America/Sao_Paulo` (configurável por `BALANCE_TIMESTAMP_ZONE`).
+- `updated_at` — ISO-8601 com offset e **sempre 3 casas de milissegundo** (`yyyy-MM-dd'T'HH:mm:ss.SSSXXX`).
+  **Computado na gravação a partir de `transaction.timestamp`** (tempo do evento que produziu o
+  saldo) e persistido; renderizado em `America/Sao_Paulo` (configurável por `BALANCE_TIMESTAMP_ZONE`).
 - `balance.amount` — `BigDecimal` ponta a ponta; a escala do evento é preservada (`183.12`
   permanece `183.12`).
 
@@ -149,7 +156,31 @@ Cada regra → onde é implementada → como verificar (teste automatizado · se
 
 ## Ingestão Kafka
 
-Tópico `transacoes-financeiras-processadas`. Cada mensagem é `{ "transaction": {...}, "account": {...} }`.
+Tópico `transacoes-financeiras-processadas`. Exemplo de mensagem (o `value`; a `key` é o
+`account.id`):
+
+```json
+{
+  "transaction": {
+    "id": "8e8ae808-b154-48b5-9f3e-553935cc4543",
+    "type": "CREDIT",
+    "amount": 97.07,
+    "currency": "BRL",
+    "status": "APPROVED",
+    "timestamp": 1751641364589998
+  },
+  "account": {
+    "id": "5b19c8b6-0cc4-4c72-a989-0c2ee15fa975",
+    "owner": "315e3cfe-f4af-4cd2-b298-a449e614349a",
+    "created_at": 1634874339000000,
+    "status": "ENABLED",
+    "balance": { "amount": 183.12, "currency": "BRL" }
+  }
+}
+```
+
+Persistimos `account.balance` como está (não recalculamos); `transaction.timestamp` (µs) é o
+watermark de ordenação.
 
 **Regras aplicadas:**
 
@@ -169,9 +200,10 @@ Tópico `transacoes-financeiras-processadas`. Cada mensagem é `{ "transaction":
   (`EventTimestamp`) — tratar como millis cairia em 1970.
 
 Consumo: *container factory* dedicado (`transactionsKafkaListenerContainerFactory`),
-`ack-mode: RECORD` (offset commitado só após sucesso ou no-op idempotente), `concurrency`
-alinhada ao nº de partições, `max-poll-records` limitado para criar back-pressure em vez de
-acumular in-flight até OOM.
+`ack-mode: RECORD` (offset commitado só após sucesso ou no-op idempotente), `max-poll-records`
+limitado para criar back-pressure em vez de acumular in-flight até OOM. `concurrency` vem de
+`KAFKA_LISTENER_CONCURRENCY` (**default `1`**) — em produção, setar igual ao nº de partições
+do tópico para paralelismo por conta.
 
 ## Modelagem no DynamoDB
 
@@ -186,7 +218,7 @@ Tabela **`AccountBalances`** — um item por conta.
 | `accountStatus` | S | `ENABLED` / `DISABLED` |
 | `lastTransactionId` | S (UUID) | auditoria da última transação aplicada |
 | `lastTransactionTimestamp` | N (µs epoch) | **watermark de concorrência** |
-| `updatedAt` | S (ISO-8601 `-03:00`, ms fixo `.SSS`) | derivado de `lastTransactionTimestamp`; devolvido no GET |
+| `updatedAt` | S (ISO-8601 `-03:00`, ms fixo `.SSS`) | computado de `lastTransactionTimestamp` na gravação; devolvido no GET |
 | `ingestedAt` | S (ISO-8601 UTC) | wall-clock da gravação — só observabilidade |
 
 - **Sem sort key** — o domínio é "estado mais recente por conta" (upsert de foto, não append
@@ -283,7 +315,37 @@ make stop
 ```
 
 Consoles: app `:8080` · DynamoDB Admin `:8001` · Redpanda Console `:8081`.
-Requests prontos em [`http/balances.http`](http/balances.http).
+Requests prontos em [`http/balances.http`](http/balances.http) (IntelliJ HTTP Client / REST
+Client do VS Code, ou `make http`).
+
+## Configuração
+
+Tudo por env var, com default para dev local (`application.yaml` é a fonte da verdade). O
+`docker-compose.yml` sobrescreve para os hostnames dos containers.
+
+| Variável | Default | Descrição |
+|-|-|-|
+| `DYNAMODB_ENDPOINT` | `http://localhost:8000` | endpoint do DynamoDB |
+| `DYNAMODB_REGION` | `us-east-1` | região (fake em local) |
+| `ACCOUNT_BALANCES_TABLE` | `AccountBalances` | tabela do read model |
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:19092` | broker Kafka/Redpanda |
+| `TRANSACTIONS_TOPIC` | `transacoes-financeiras-processadas` | tópico de entrada |
+| `TRANSACTIONS_DLT_TOPIC` | `transacoes-financeiras-processadas.DLT` | dead-letter |
+| `TRANSACTIONS_CONSUMER_GROUP_ID` | `balance-transactions-consumer` | consumer group da ingestão |
+| `KAFKA_LISTENER_CONCURRENCY` | `1` | threads do listener — **setar = nº de partições em prod** |
+| `KAFKA_MAX_POLL_RECORDS` | `100` | teto de registros por poll (back-pressure) |
+| `TRANSACTIONS_RETRY_INITIAL_MS` | `500` | backoff inicial do error handler |
+| `TRANSACTIONS_RETRY_MULTIPLIER` | `2.0` | fator do backoff exponencial |
+| `TRANSACTIONS_RETRY_MAX_MS` | `30000` | teto do intervalo de backoff |
+| `TRANSACTIONS_RETRY_MAX_RETRIES` | `8` | tentativas antes de mandar para a DLT |
+| `BALANCE_TIMESTAMP_ZONE` | `America/Sao_Paulo` | zona usada para renderizar `updated_at` |
+| `LOG_FORMAT` | *(vazio = texto)* | `ecs` para log JSON estruturado (usado nos containers) |
+| `LOG_LEVEL_APP` | `INFO` | nível de log de `com.ledger` |
+
+O circuit breaker do read path é montado programaticamente em
+`adapter/output/dynamodb/DynamoDbResilienceConfig` (janela 20, 50% de falha, 50% de chamadas
+lentas > 1 s). O histograma de latência HTTP fica em `application.yaml`
+(`management.metrics.distribution`).
 
 ## Testes
 
